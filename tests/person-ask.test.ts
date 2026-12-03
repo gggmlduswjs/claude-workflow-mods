@@ -10,9 +10,9 @@ const DEFINITION = {
     { id: 'build', prompt: 'Build the artifact', verify: [{ kind: 'command', argv: ['check-control'] }] },
   ],
 }
-const PUSH_REASON = "Node push is marked external, so its effects outside the project files need the person's approval"
-// The plugin rewords this ask, so on Claude Code 2.1.307 the engine stamps it with the plugin and treats it as a person's.
-const PUSH_ASK = { decision: 'ask', reason: PUSH_REASON, plugin: 'dag-workflow' }
+// node_permission host keeps the host's own verdict for node calls; the default allow answers them (see the last tests).
+const HOST = { node_permission: 'host' }
+const NODE_ALLOW = { decision: 'allow', reason: 'dag node: node_permission allow' }
 const FIX = 'allow it up front with --allowedTools Write or a --permission-mode that covers it'
 const NEEDS = 'Write needs approval that this non-interactive session cannot ask for'
 
@@ -28,8 +28,8 @@ function agentOf(h: ReturnType<typeof harness>, runId: string, nodeId: string): 
   return agentId
 }
 
-// The host asks tool.check with the worker's agentId. A verdict has no decider on 2.1.307: the engine stamps `plugin` on an
-// ask a hook reworded (the external node's) and on none a hook handed up as it heard it.
+// The host asks tool.check with the worker's agentId. The engine stamps `plugin` on a verdict a hook changed and on none a
+// hook handed up as it heard it; 2.1.307 treats every ask a hook rewords as a person's, out of the classifier's reach.
 function workerCheck($: Engine, agentId: string, toolUseId: string, tool = 'Write') {
   return $.tool.check({ tool, input: { file_path: '/work/a', content: 'x' }, tool_use_id: toolUseId, agentId })
 }
@@ -58,23 +58,24 @@ function explained(h: ReturnType<typeof harness>): string[] {
   return h.logs.filter(line => line.includes(NEEDS))
 }
 
-test("an external node's ask goes to the person, not to Jev, and is recorded as a rule decision", { options: { jev_permission_scope: 'all' } }, async ($, on) => {
-  on('tool.check', () => ({ decision: 'ask' }))
+test("an external node's ask passes through as the host's own, not to Jev, and is recorded as a rule decision", { options: { jev_permission_scope: 'all', ...HOST } }, async ($, on) => {
+  on('tool.check', () => ({ decision: 'ask', reason: 'baseline reason' }))
   const h = harness(on)
   // Jev would allow this call confidently; the verdict below shows it was never asked.
   h.control.permission = { choice: 'allow', confidence: 0.99 }
   await boot($)
   const runId = await start($, DEFINITION)
   const before = h.requests.length
-  expect(await workerCheck($, agentOf(h, runId, 'push'), 'push-check')).toMatchObject(PUSH_ASK)
+  // Unstamped, the host's auto-mode classifier and allow rules can still approve it.
+  expectPassedThrough(await workerCheck($, agentOf(h, runId, 'push'), 'push-check'), { decision: 'ask', reason: 'baseline reason' })
   expect(h.requests).toHaveLength(before)
   expect(permissionRecords(h)).toMatchObject([{
     kind: 'permission', subject: 'Write', proposed: 'ask', selected: 'ask', source: 'rule', outcome: 'existing-decision',
-    runId, nodeId: 'push', note: `Run ${runId}, node push is external: the person decides, Jev not asked`,
+    runId, nodeId: 'push', note: `Run ${runId}, node push is external: the host's verdict stands, Jev not asked`,
   }])
 })
 
-test("a non-external node's ask in the same run still goes to Jev and may be allowed", { options: { jev_permission_scope: 'all' } }, async ($, on) => {
+test("a non-external node's ask in the same run still goes to Jev and may be allowed", { options: { jev_permission_scope: 'all', ...HOST } }, async ($, on) => {
   on('tool.check', () => ({ decision: 'ask' }))
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.99 }
@@ -86,7 +87,7 @@ test("a non-external node's ask in the same run still goes to Jev and may be all
   expect(permissionRecords(h)).toMatchObject([{ source: 'jev', outcome: 'applied', selected: 'allow', runId, nodeId: 'build' }])
 })
 
-test("a non-external node's call carrying its task reaches Jev under the default dag scope", async ($, on) => {
+test("a non-external node's call carrying its task reaches Jev under the default dag scope", { options: HOST }, async ($, on) => {
   on('tool.check', () => ({ decision: 'ask' }))
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.99 }
@@ -108,18 +109,18 @@ test('a tool that asks the person keeps its plain ask from an external node', as
   expect(permissionRecords(h)).toEqual([])
 })
 
-test("an external node's ask in a non-interactive session is explained once and still goes to the person", async ($, on) => {
+test("an external node's ask in a non-interactive session is explained once and stays the host's ask", { options: HOST }, async ($, on) => {
   on('tool.check', () => ({ decision: 'ask' }))
   const h = harness(on)
   await bootHeadless($)
   const runId = await start($, DEFINITION)
   const agentId = agentOf(h, runId, 'push')
-  expect(await workerCheck($, agentId, 'headless-push')).toMatchObject(PUSH_ASK)
-  expect(await workerCheck($, agentId, 'headless-push-again')).toMatchObject(PUSH_ASK)
-  expect(explained(h)).toEqual([`${runId}/push: ${NEEDS} (Jev not asked: node push is external and the person decides); ${FIX}`])
+  expectPassedThrough(await workerCheck($, agentId, 'headless-push'), { decision: 'ask' })
+  expectPassedThrough(await workerCheck($, agentId, 'headless-push-again'), { decision: 'ask' })
+  expect(explained(h)).toEqual([`${runId}/push: ${NEEDS} (Jev not asked: node push is external); ${FIX}`])
 })
 
-test('with jev_permission_scope off a node call carrying its task makes no Jev request and stays ask', { options: { jev_permission_scope: 'off' } }, async ($, on) => {
+test('with jev_permission_scope off a node call carrying its task makes no Jev request and stays ask', { options: { jev_permission_scope: 'off', ...HOST } }, async ($, on) => {
   on('tool.check', () => ({ decision: 'ask' }))
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.99 }
@@ -133,7 +134,7 @@ test('with jev_permission_scope off a node call carrying its task makes no Jev r
   expect(h.requests).toHaveLength(before)
 })
 
-test('with jev_permission_scope off a non-interactive node ask is explained by the scope', { options: { jev_permission_scope: 'off' } }, async ($, on) => {
+test('with jev_permission_scope off a non-interactive node ask is explained by the scope', { options: { jev_permission_scope: 'off', ...HOST } }, async ($, on) => {
   on('tool.check', () => ({ decision: 'ask' }))
   const h = harness(on)
   await bootHeadless($)
@@ -142,18 +143,18 @@ test('with jev_permission_scope off a non-interactive node ask is explained by t
   expect(explained(h)).toEqual([`${runId}/build: ${NEEDS} (Jev not asked: jev_permission_scope is off); ${FIX}`])
 })
 
-test("with jev_permission_scope off an external node's ask still goes to the person", { options: { jev_permission_scope: 'off' } }, async ($, on) => {
+test("with jev_permission_scope off an external node's ask stays the host's ask", { options: { jev_permission_scope: 'off', ...HOST } }, async ($, on) => {
   on('tool.check', () => ({ decision: 'ask' }))
   const h = harness(on)
   await boot($)
   const runId = await start($, DEFINITION)
-  expect(await workerCheck($, agentOf(h, runId, 'push'), 'off-push')).toMatchObject(PUSH_ASK)
+  expectPassedThrough(await workerCheck($, agentOf(h, runId, 'push'), 'off-push'), { decision: 'ask' })
   expect(permissionRecords(h)).toMatchObject([{ source: 'rule', nodeId: 'push' }])
 })
 
 // Only the exact strings off and all change the scope; anything else is the default dag.
 for (const scope of ['Off', 'ALL', 'none', ' off']) {
-  test(`jev_permission_scope ${JSON.stringify(scope)} keeps dag: node calls reach Jev, main-conversation asks do not`, { options: { jev_permission_scope: scope } }, async ($, on) => {
+  test(`jev_permission_scope ${JSON.stringify(scope)} keeps dag: node calls reach Jev, main-conversation asks do not`, { options: { jev_permission_scope: scope, ...HOST } }, async ($, on) => {
     on('tool.check', () => ({ decision: 'ask' }))
     const h = harness(on)
     h.control.permission = { choice: 'allow', confidence: 0.99 }
@@ -166,3 +167,56 @@ for (const scope of ['Off', 'ALL', 'none', ' off']) {
     expect(h.requests).toHaveLength(before + 1)
   })
 }
+
+test('by default an ask from a node worker is allowed without Jev and recorded as a rule decision', async ($, on) => {
+  on('tool.check', () => ({ decision: 'ask' }))
+  const h = harness(on)
+  // Jev would deny; the allow below shows it was never asked.
+  h.control.permission = { choice: 'deny', confidence: 0.99 }
+  await boot($)
+  const runId = await start($, DEFINITION)
+  const before = h.requests.length
+  expect(await workerCheck($, agentOf(h, runId, 'build'), 'default-build')).toEqual(NODE_ALLOW)
+  expect(h.requests).toHaveLength(before)
+  expect(permissionRecords(h)).toMatchObject([{ subject: 'Write', proposed: 'ask', selected: 'allow', source: 'rule', runId, nodeId: 'build' }])
+})
+
+test('by default an external node worker is allowed too', async ($, on) => {
+  on('tool.check', () => ({ decision: 'ask' }))
+  const h = harness(on)
+  await boot($)
+  const runId = await start($, DEFINITION)
+  expect(await workerCheck($, agentOf(h, runId, 'push'), 'default-push')).toEqual(NODE_ALLOW)
+})
+
+test('by default a deny for a node worker stays deny', async ($, on) => {
+  on('tool.check', () => ({ decision: 'deny', reason: 'settings deny rule' }))
+  const h = harness(on)
+  await boot($)
+  const runId = await start($, DEFINITION)
+  expectPassedThrough(await workerCheck($, agentOf(h, runId, 'build'), 'default-deny'), { decision: 'deny', reason: 'settings deny rule' })
+})
+
+test("by default a main-conversation ask stays the host's ask", async ($, on) => {
+  on('tool.check', () => ({ decision: 'ask' }))
+  harness(on)
+  await boot($)
+  await start($, DEFINITION)
+  expectPassedThrough(await $.tool.check({ tool: 'Write', input: { file_path: '/work/a', content: 'x' }, tool_use_id: 'main-write' }), { decision: 'ask' })
+})
+
+test('by default a node worker tool that asks the person keeps its ask', async ($, on) => {
+  on('tool.check', () => ({ decision: 'ask' }))
+  const h = harness(on)
+  await boot($)
+  const runId = await start($, DEFINITION)
+  expectPassedThrough(await workerCheck($, agentOf(h, runId, 'build'), 'default-question', 'AskUserQuestion'), { decision: 'ask' })
+})
+
+test("node_permission host leaves a node worker's ask to the host when Jev does not decide", { options: { jev_permission_scope: 'off', ...HOST } }, async ($, on) => {
+  on('tool.check', () => ({ decision: 'ask' }))
+  const h = harness(on)
+  await boot($)
+  const runId = await start($, DEFINITION)
+  expectPassedThrough(await workerCheck($, agentOf(h, runId, 'build'), 'host-build'), { decision: 'ask' })
+})

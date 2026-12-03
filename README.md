@@ -188,6 +188,10 @@ Claude Code가 에이전트가 하나도 돌지 않으면 턴이 끝나고 60초
 그래서 대기 중인 실행의 노드가 모두 멈추면 남은 노드를 `usage limit:` 사유로 취소하고 평소처럼 정산 메시지를 보냅니다.
 초기화 뒤에 `retry`로 이어서 실행할 수 있습니다.
 
+노드 작업자의 도구 호출이 승인을 물어야 하면(`ask`) 기본값 `node_permission: allow`에서 플러그인이 허용해, 실행이 승인 대기로 멈추지 않습니다.
+설정의 deny 규칙은 그대로 막고, 메인 대화와 사람에게 묻는 도구(`AskUserQuestion` 등)의 확인 창도 그대로 뜹니다.
+`node_permission: host`로 두면 노드의 `ask`도 Claude Code의 확인 창, auto 모드 분류기, allow 규칙과 Jev에 맡깁니다.
+
 자세한 동작은 [자동 판단](docs/reference.md#jev-를-활용한-자동-판단),
 전체 옵션은 [설정 레퍼런스](docs/reference.md#설정)를 참고하세요.
 

@@ -126,9 +126,16 @@
     "jev_permission_scope": {
       "type": "string",
       "title": "Jev permission scope",
-      "description": "dag (default): limits Jev permission decisions to tool calls made by DAG node workers, leaving the main conversation's prompts unchanged; all: Jev resolves every uncertain tool permission, including the main conversation's, and sends the tool input to Jev; off: Jev decides no permission, every ask stays with the host's dialog and no tool input is sent to Jev. In every scope an ask from a node marked external: true goes to the person and never to Jev",
+      "description": "dag (default): limits Jev permission decisions to tool calls made by DAG node workers, leaving the main conversation's prompts unchanged; all: Jev resolves every uncertain tool permission, including the main conversation's, and sends the tool input to Jev; off: Jev decides no permission, every ask stays with the host's dialog and no tool input is sent to Jev. In every scope an ask from a node marked external: true never goes to Jev and keeps the host's own verdict. With node_permission allow, node workers' asks are allowed before Jev is asked",
       "options": ["off", "dag", "all"],
       "default": "dag"
+    },
+    "node_permission": {
+      "type": "string",
+      "title": "Node worker permissions",
+      "description": "allow (default): a tool call a DAG node worker of this session's run would have to ask approval for is allowed, so runs do not wait on approvals; a deny (settings deny rules) still blocks, the main conversation's asks and tools that ask the person (AskUserQuestion) keep their ask; host: node workers' asks keep the host's verdict (dialog, auto-mode classifier, allow rules) and Jev may decide under jev_permission_scope",
+      "options": ["allow", "host"],
+      "default": "allow"
     },
     "enforcement": {
       "type": "string",
