@@ -93,7 +93,7 @@ function writeGate(on: On) {
 // plugin ..." and an allowed call resolves the stand-in's result, so neither matches this.
 const LEFT_AT_ASK = { isError: true, text: expect.stringMatching(/^Permission to use Write has been denied/) }
 
-test('dag permission scope skips Jev for main-loop asks but still evaluates node asks', { options: { jev_permission_scope: 'dag' } }, async ($, on) => {
+test('dag permission scope skips Jev for main-loop asks but still evaluates node asks', { options: { node_permission: 'host', jev_permission_scope: 'dag' } }, async ($, on) => {
   writeGate(on)
   const h = footprint(on)
   await boot($)
@@ -109,7 +109,7 @@ test('dag permission scope skips Jev for main-loop asks but still evaluates node
   expect(h.requests.at(-1)?.state).toMatchObject({ task: 'Produce artifact' })
 })
 
-test('default permission scope skips Jev for main-loop asks but still evaluates node asks', async ($, on) => {
+test('default permission scope skips Jev for main-loop asks but still evaluates node asks', { options: { node_permission: 'host' } }, async ($, on) => {
   writeGate(on)
   const h = footprint(on)
   await boot($)

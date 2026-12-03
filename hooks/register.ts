@@ -306,6 +306,8 @@ const dirsMade = new Set<string>()
 let gitignoreChecked = false
 let contextOnDisk = false
 let jevPermissionScope: 'off' | 'dag' | 'all' = 'dag'
+// allow: a node worker's ask is allowed, so a run does not stop on approvals; host: the ask stays the host's verdict.
+let nodePermission: 'allow' | 'host' = 'allow'
 const activity = new Map<string, Activity>()
 const agentEventSources = new Set<string>()
 const handbacks = new Map<string, string>()
@@ -3399,6 +3401,7 @@ export function register(on: On, options: PluginOptions) {
   reviewLedger = options.review_ledger !== false
   const permissionScope = options.jev_permission_scope
   jevPermissionScope = permissionScope === 'all' || permissionScope === 'off' ? permissionScope : 'dag'
+  nodePermission = options.node_permission === 'host' ? 'host' : 'allow'
   learning.enabled = options.session_learning !== false
   for (const [key, set] of [
     ['learning_interval', (value: number) => { learning.interval = value }],
@@ -3825,21 +3828,22 @@ export function register(on: On, options: PluginOptions) {
       return verdict
     }
     if (PERSON_TOOLS.has(e.tool)) return asked('Jev not asked: the host keeps the dialog of a tool that asks the person')
-    // An external node's effects reach beyond the project files, so only the person may approve its asks: no Jev, and no
-    // classifier's allow either (the verdict below is a person's ask on 2.1.304-2.1.307, see its comment).
+    const recordRule = async (node: NonNullable<typeof worker>, selected: 'allow' | 'ask', note: string) => persistDecisions($, [decisionRecord({
+      at: await $.clock.now(), kind: 'permission', subject: e.tool, proposed: 'ask', selected,
+      source: 'rule', outcome: 'existing-decision', latencyMs: 0, stateHash: hash(note),
+      runId: node.run.runId, nodeId: node.nodeId, note,
+    }, {}, 0)])
+    // node_permission allow: a run's worker never waits on an approval. A deny returned above still blocks.
+    if (worker && nodePermission === 'allow') {
+      await recordRule(worker, 'allow', `Run ${worker.run.runId}, node ${worker.nodeId}: node_permission allow`)
+      return { decision: 'allow', reason: 'dag node: node_permission allow' }
+    }
+    // An external node's effects reach beyond the project files, so Jev does not decide its asks. The host's own verdict is
+    // returned untouched: Claude Code 2.1.307 treats an ask a hook rewords as a person's, out of reach of the auto-mode
+    // classifier and allow rules, so the reworded person ask used here before put every external node's ask to the person.
     if (worker?.run.definition.nodes.find(def => def.id === worker.nodeId)?.external) {
-      const note = `Run ${worker.run.runId}, node ${worker.nodeId} is external: the person decides, Jev not asked`
-      await persistDecisions($, [decisionRecord({
-        at: await $.clock.now(), kind: 'permission', subject: e.tool, proposed: 'ask', selected: 'ask',
-        source: 'rule', outcome: 'existing-decision', latencyMs: 0, stateHash: hash(note),
-        runId: worker.run.runId, nodeId: worker.nodeId, note,
-      }, {}, 0)])
-      // decider is what makes this ask person-only on Claude Code 2.1.304-2.1.306. 2.1.307 removed it from ToolCheckResult
-      // and treats every ask a hook rewords as a person's, so there the engine drops the field; the assertion lets one source typecheck on both.
-      return asked(`Jev not asked: node ${worker.nodeId} is external and the person decides`, {
-        decision: 'ask', decider: 'person',
-        reason: `Node ${worker.nodeId} is marked external, so its effects outside the project files need the person's approval`,
-      } as typeof decided)
+      await recordRule(worker, 'ask', `Run ${worker.run.runId}, node ${worker.nodeId} is external: the host's verdict stands, Jev not asked`)
+      return asked(`Jev not asked: node ${worker.nodeId} is external`)
     }
     if (jevPermissionScope === 'off') return asked('Jev not asked: jev_permission_scope is off')
     const context = e.tool_use_id ? toolContexts.get(e.tool_use_id) : undefined

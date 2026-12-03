@@ -64,7 +64,7 @@ test('the same definition started again in a worktree is a new run there, not th
   expect(await start($, RUN)).toBe(second)
 })
 
-test('a worktree worker\'s permission question names the worktree as the project root', async ($, on) => {
+test('a worktree worker\'s permission question names the worktree as the project root', { options: { node_permission: 'host' } }, async ($, on) => {
   // Registered before the shared harness so this stand-in, not its catch-all tool.call, answers Write.
   // The engine checks the call itself and reaches the stand-in only once the permission step lets the call through.
   on('tool.check', () => ({ decision: 'ask' }))

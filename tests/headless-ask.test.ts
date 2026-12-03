@@ -54,7 +54,7 @@ function explained(h: ReturnType<typeof harness>): string[] {
   return h.logs.filter(line => line.includes(NOTE))
 }
 
-test('a non-interactive node call left at ask is explained once, naming the node, the tool and the fix', async ($, on) => {
+test('a non-interactive node call left at ask is explained once, naming the node, the tool and the fix', { options: { node_permission: 'host' } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.88 }
@@ -70,7 +70,7 @@ test('a non-interactive node call left at ask is explained once, naming the node
   }])
 })
 
-test('the same node call asked again keeps the verdict and adds no second line', async ($, on) => {
+test('the same node call asked again keeps the verdict and adds no second line', { options: { node_permission: 'host' } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.88 }
@@ -82,7 +82,7 @@ test('the same node call asked again keeps the verdict and adds no second line',
   expect(permissionRecords(h).map(record => record.note)).toHaveLength(2)
 })
 
-test('an interactive session leaves the node call at ask with no line and no note, but a record that names the node', async ($, on) => {
+test('an interactive session leaves the node call at ask with no line and no note, but a record that names the node', { options: { node_permission: 'host' } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.88 }
@@ -95,7 +95,7 @@ test('an interactive session leaves the node call at ask with no line and no not
   expect(record).not.toHaveProperty('note')
 })
 
-test('a non-interactive main-conversation ask gets no line, no note and no node on its record', { options: { jev_permission_scope: 'all' } }, async ($, on) => {
+test('a non-interactive main-conversation ask gets no line, no note and no node on its record', { options: { node_permission: 'host', jev_permission_scope: 'all' } }, async ($, on) => {
   on('tool.check', () => ({ decision: 'ask' }))
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.88 }
@@ -109,7 +109,7 @@ test('a non-interactive main-conversation ask gets no line, no note and no node 
   expect(record).not.toHaveProperty('nodeId')
 })
 
-test('a worker identified by the host agent id alone is explained when the dag scope never asks Jev', { options: { jev_permission_scope: 'dag' } }, async ($, on) => {
+test('a worker identified by the host agent id alone is explained when the dag scope never asks Jev', { options: { node_permission: 'host', jev_permission_scope: 'dag' } }, async ($, on) => {
   on('tool.check', () => ({ decision: 'ask' }))
   const h = harness(on)
   await bootHeadless($)
@@ -124,7 +124,7 @@ test('a worker identified by the host agent id alone is explained when the dag s
   expect(permissionRecords(h)).toEqual([])
 })
 
-test('a Jev failure without an answer is explained by its outcome alone', { options: { jev_model_fallback: false } }, async ($, on) => {
+test('a Jev failure without an answer is explained by its outcome alone', { options: { node_permission: 'host', jev_model_fallback: false } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.httpStatus = 503
@@ -135,7 +135,7 @@ test('a Jev failure without an answer is explained by its outcome alone', { opti
   expect(permissionRecords(h)).toMatchObject([{ runId, nodeId: 'a', note: `${NOTE} (Jev http-error); ${FIX}` }])
 })
 
-test('a confident Jev answer that settles the call adds no line and no note', async ($, on) => {
+test('a confident Jev answer that settles the call adds no line and no note', { options: { node_permission: 'host' } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.95 }
@@ -153,7 +153,7 @@ test('a confident Jev answer that settles the call adds no line and no note', as
 // pins the verdict. Scope all lets Jev answer a query that carries no node task (the call's task is gone once the call
 // completes), and the request count shows Jev was asked: the ask is its low confidence or failure, not a skipped question.
 for (const [mode, bootSession] of [['non-interactive', bootHeadless], ['interactive', boot]] as const) {
-  test(`a node ask left at low confidence reads as the bare ask to the host (${mode} session)`, { options: { jev_permission_scope: 'all' } }, async ($, on) => {
+  test(`a node ask left at low confidence reads as the bare ask to the host (${mode} session)`, { options: { node_permission: 'host', jev_permission_scope: 'all' } }, async ($, on) => {
     askGate(on)
     const h = harness(on)
     h.control.permission = { choice: 'allow', confidence: 0.88 }
@@ -165,7 +165,7 @@ for (const [mode, bootSession] of [['non-interactive', bootHeadless], ['interact
   })
 }
 
-test('a node ask whose Jev request failed reads as the bare ask to the host', { options: { jev_permission_scope: 'all', jev_model_fallback: false } }, async ($, on) => {
+test('a node ask whose Jev request failed reads as the bare ask to the host', { options: { node_permission: 'host', jev_permission_scope: 'all', jev_model_fallback: false } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.httpStatus = 503
@@ -176,7 +176,7 @@ test('a node ask whose Jev request failed reads as the bare ask to the host', { 
   expect(h.requests).toHaveLength(before + 1)
 })
 
-test('a node ask Jev allows confidently reads as that allow to the host', { options: { jev_permission_scope: 'all' } }, async ($, on) => {
+test('a node ask Jev allows confidently reads as that allow to the host', { options: { node_permission: 'host', jev_permission_scope: 'all' } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.95 }
@@ -212,7 +212,7 @@ function bashCheck($: Engine, agentId: string, toolUseId: string) {
   return $.tool.check({ tool: 'Bash', input: { command: 'make test' }, tool_use_id: toolUseId, agentId })
 }
 
-test('a node call left at ask in a non-interactive session ends that node line of the settle summary with the hint', async ($, on) => {
+test('a node call left at ask in a non-interactive session ends that node line of the settle summary with the hint', { options: { node_permission: 'host' } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.88 }
@@ -227,7 +227,7 @@ test('a node call left at ask in a non-interactive session ends that node line o
   expect(settles(h)[0]?.split('\n').filter(text => text.includes('needed approval'))).toEqual([line])
 })
 
-test('an interactive session leaves the settle summary without the hint', async ($, on) => {
+test('an interactive session leaves the settle summary without the hint', { options: { node_permission: 'host' } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.88 }
@@ -239,7 +239,7 @@ test('an interactive session leaves the settle summary without the hint', async 
   expect(settles(h)[0]).not.toContain('needed approval')
 })
 
-test('two tools left at ask by one node attempt log two lines and the hint lists both, once each', { options: { jev_permission_scope: 'all' } }, async ($, on) => {
+test('two tools left at ask by one node attempt log two lines and the hint lists both, once each', { options: { node_permission: 'host', jev_permission_scope: 'all' } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.88 }
@@ -256,7 +256,7 @@ test('two tools left at ask by one node attempt log two lines and the hint lists
   expect(headOf(settles(h)[0], 'a').endsWith(HINT('Write, Bash'))).toBe(true)
 })
 
-test('a new attempt of the node left at ask again logs a new line and hints only for that attempt', { options: { auto_recovery: false } }, async ($, on) => {
+test('a new attempt of the node left at ask again logs a new line and hints only for that attempt', { options: { node_permission: 'host', auto_recovery: false } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.88 }
@@ -283,7 +283,7 @@ test('a new attempt of the node left at ask again logs a new line and hints only
   expect(headOf(settles(h)[1], 'a').endsWith(HINT('Write'))).toBe(true)
 })
 
-test('a retry that asks for nothing does not inherit the hint of the attempt before it', { options: { auto_recovery: false } }, async ($, on) => {
+test('a retry that asks for nothing does not inherit the hint of the attempt before it', { options: { node_permission: 'host', auto_recovery: false } }, async ($, on) => {
   askGate(on)
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.88 }
@@ -303,7 +303,7 @@ test('a retry that asks for nothing does not inherit the hint of the attempt bef
   expect(asks(h)).toHaveLength(1)
 })
 
-test('a non-interactive main-conversation call made while a node runs is not attributed to that node', { options: { jev_permission_scope: 'all' } }, async ($, on) => {
+test('a non-interactive main-conversation call made while a node runs is not attributed to that node', { options: { node_permission: 'host', jev_permission_scope: 'all' } }, async ($, on) => {
   on('tool.check', () => ({ decision: 'ask' }))
   const h = harness(on)
   h.control.permission = { choice: 'allow', confidence: 0.88 }
