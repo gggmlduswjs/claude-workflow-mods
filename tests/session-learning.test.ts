@@ -695,3 +695,20 @@ test('a later session receives a project skill path and a Read of it records use
   await $.tool.call({ tool: 'Read', file_path: LOCAL })
   expect(library(h).skills[0]?.uses).toBe(1)
 })
+
+test('learning accepts a Windows HOME and writes under it with forward slashes', async ($, on) => {
+  const h = harness(on, { home: 'C:\\Users\\learner' })
+  await boot($, 'off')
+  await ask($)
+  await complete($, 'The test now subscribes before triggering the operation.')
+  expect(h.files.has('C:/Users/learner/.claude/dag-workflow/learning/library.json')).toBe(true)
+})
+
+test('CLAUDE_CONFIG_DIR is the learning root when set', async ($, on) => {
+  const h = harness(on, { home: HOME, configDir: 'C:\\cfg\\home' })
+  await boot($, 'off')
+  await ask($)
+  await complete($, 'The test now subscribes before triggering the operation.')
+  expect(h.files.has('C:/cfg/home/dag-workflow/learning/library.json')).toBe(true)
+  expect(h.files.has(`${ROOT}/library.json`)).toBe(false)
+})

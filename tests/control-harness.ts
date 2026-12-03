@@ -8,7 +8,10 @@ export const ROOT = '/work/.claude/dag'
 export const KEY = 'control-test-secret'
 const TOOL = 'mcp__dag-workflow__dag'
 
-export function harness(on: On, options: { home?: string; now?: number } = {}) {
+// The host hands fs hooks backslash paths on Windows; the maps here are keyed with forward slashes.
+const fsPath = (path: string) => path.replace(/\\/g, '/')
+
+export function harness(on: On, options: { home?: string; configDir?: string; now?: number } = {}) {
   const clock = mock.clock(on, { now: options.now ?? 1_000 })
   const files = new Map<string, string>()
   const store = new Map<string, unknown>()
@@ -55,7 +58,7 @@ export function harness(on: On, options: { home?: string; now?: number } = {}) {
   on('session.id', () => ({ value: control.sessionId }))
   on('session.cwd', () => ({ value: '/work' }))
   on('session.root', () => ({ value: control.root }))
-  on('env.get', ($, e) => ({ value: e.name === 'TYPESAFE_API_KEY' ? KEY : e.name === 'HOME' ? options.home : undefined }))
+  on('env.get', ($, e) => ({ value: e.name === 'TYPESAFE_API_KEY' ? KEY : e.name === 'HOME' ? options.home : e.name === 'CLAUDE_CONFIG_DIR' ? options.configDir : undefined }))
   on('store.get', ($, e) => ({ value: store.get(e.key) }))
   on('store.set', ($, e) => { store.set(e.key, e.value); return { value: undefined } })
   on('store.keys', () => ({ value: [...store.keys()] }))
@@ -85,8 +88,8 @@ export function harness(on: On, options: { home?: string; now?: number } = {}) {
     const path = e.argv.at(-1)
     if (e.argv[0] === 'sleep') return { deny: 'No wall-clock waits in tests' }
     // Learning folders: the home ones, and a project's learned skills in its .claude/dag store.
-    if (options.home && e.argv[0] === 'mkdir' && e.argv.includes('-p')
-      && (path?.startsWith(options.home + '/') || path?.startsWith(ROOT + '/'))) locks.add(path)
+    if ((options.home || options.configDir) && e.argv[0] === 'mkdir' && e.argv.includes('-p')
+      && (path?.startsWith((options.configDir ?? options.home)!.replace(/\\/g, '/') + '/') || path?.startsWith(ROOT + '/'))) locks.add(path)
     if (e.argv[0] === 'mv') {
       const source = e.argv.at(-2)
       const destination = e.argv.at(-1)
@@ -117,7 +120,7 @@ export function harness(on: On, options: { home?: string; now?: number } = {}) {
     return { value: { exitCode, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('fs.list', ($, e) => {
-    const prefix = e.path.replace(/\/$/, '') + '/'
+    const prefix = fsPath(e.path).replace(/\/$/, '') + '/'
     const names = new Set([...files.keys()].filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length).split('/')[0]))
     return { value: [...names].filter((name): name is string => name !== undefined).map(name => ({
       name, kind: files.has(prefix + name) ? 'file' as const : 'dir' as const,
@@ -125,36 +128,37 @@ export function harness(on: On, options: { home?: string; now?: number } = {}) {
     })) }
   })
   on('fs.exists', ($, e) => {
-    const path = e.path.replace(/\/$/, '')
+    const path = fsPath(e.path).replace(/\/$/, '')
     return { value: files.has(path) || locks.has(path) || [...files.keys()].some(file => file.startsWith(path + '/')) }
   })
   on('fs.read', ($, e) => {
-    reads.push(e.path)
-    const override = readOnce.get(e.path)
+    reads.push(fsPath(e.path))
+    const override = readOnce.get(fsPath(e.path))
     if (override !== undefined) {
-      readOnce.delete(e.path)
+      readOnce.delete(fsPath(e.path))
       return { value: override }
     }
-    const text = files.get(e.path)
-    if (text === undefined) throw new Error(`ENOENT: ${e.path}`)
+    const text = files.get(fsPath(e.path))
+    if (text === undefined) throw new Error(`ENOENT: ${fsPath(e.path)}`)
     return { value: text }
   })
   on('fs.stat', ($, e) => {
-    stats.push(e.path)
-    if (locks.has(e.path)) return { value: { kind: 'dir', size: 0, mtimeMs: lockMtimes.get(e.path) ?? 1_000, isLink: false } }
-    const text = files.get(e.path)
-    if (text === undefined) throw new Error(`ENOENT: ${e.path}`)
+    stats.push(fsPath(e.path))
+    const lockPath = fsPath(e.path)
+    if (locks.has(lockPath)) return { value: { kind: 'dir', size: 0, mtimeMs: lockMtimes.get(lockPath) ?? 1_000, isLink: false } }
+    const text = files.get(fsPath(e.path))
+    if (text === undefined) throw new Error(`ENOENT: ${fsPath(e.path)}`)
     return { value: { kind: 'file', size: text.length, mtimeMs: 0, isLink: false } }
   })
   on('fs.write', ($, e) => {
     // A temp file written for an atomic replace fails with the path it replaces.
-    const target = e.path.replace(/\.[a-f0-9]+\.\d+\.tmp$/, '')
-    const error = writeErrors.get(e.path) ?? writeErrors.get(target)
+    const target = fsPath(e.path).replace(/\.[a-f0-9]+\.\d+\.tmp$/, '')
+    const error = writeErrors.get(fsPath(e.path)) ?? writeErrors.get(target)
     if (error !== undefined) {
-      if (tornWrites.has(e.path) || tornWrites.has(target)) files.set(e.path, e.text.slice(0, Math.floor(e.text.length / 2)))
+      if (tornWrites.has(fsPath(e.path)) || tornWrites.has(target)) files.set(fsPath(e.path), e.text.slice(0, Math.floor(e.text.length / 2)))
       throw new Error(error)
     }
-    files.set(e.path, e.text)
+    files.set(fsPath(e.path), e.text)
     return { value: undefined }
   })
   on('agent.list', () => ({ value: control.liveAgents }))

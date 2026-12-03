@@ -253,13 +253,17 @@ export async function pruneLearningData($: EngineInterface, learning: Learning):
 
 export async function initializeLearning($: EngineInterface, learning: Learning): Promise<void> {
   if (!learning.enabled) return
-  const home = await $.env.get('HOME')
-  if (!home || !home.startsWith('/')) {
+  // CLAUDE_CONFIG_DIR wins over HOME; Windows drive paths (C:\...) are normalized to forward slashes.
+  const configured = await $.env.get('CLAUDE_CONFIG_DIR')
+  const home = configured ? '' : await $.env.get('HOME')
+  const base = configured || (home ? `${home}/.claude` : '')
+  const dir = base.replace(/\\/g, '/').replace(/\/+$/, '')
+  if (!dir || !/^(\/|[A-Za-z]:\/)/.test(dir)) {
     $.ui.log('Session learning unavailable: HOME is not an absolute directory.')
     return
   }
-  learning.root = `${home.replace(/\/$/, '')}/.claude/dag-workflow/learning`
-  learning.skillsDir = `${home.replace(/\/$/, '')}/.claude/skills`
+  learning.root = `${dir}/dag-workflow/learning`
+  learning.skillsDir = `${dir}/skills`
   await learningDirectory($, `${learning.root}/sessions`)
   await learningDirectory($, learning.skillsDir)
   await updateLearningLibrary($, learning, library => library)
